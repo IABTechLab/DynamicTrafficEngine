@@ -71,6 +71,8 @@ public class DefaultConfigurationLoader<T extends Configuration> extends Default
     @Override
     public boolean load(ConfigurationLoaderInput input) {
         String fileKey = getS3ObjectKey(input);
+        boolean refreshed = false;
+        boolean loaded = false;
         try {
             ConditionalGetResult<InputStream> file =
                     getFileIfChanged(fileDao, input.getS3Bucket(), fileKey, configurationCacheKey);
@@ -84,8 +86,11 @@ public class DefaultConfigurationLoader<T extends Configuration> extends Default
                     log.debug("Configuration is not refreshed");
                     return false;
                 }
+                // shouldRefresh has already saved the new ETag; the finally block resets it unless we reach the success point.
+                refreshed = true;
                 T configuration = mapper.readValue(configurationStream, type);
                 configurationCacheDao.put(CACHE_IDENTIFIER_CONFIGURATION, configurationCacheKey, configuration);
+                loaded = true;
                 return true;
             }
         } catch (IOException e) {
@@ -93,6 +98,10 @@ public class DefaultConfigurationLoader<T extends Configuration> extends Default
             return false;
         } catch (Exception e) {
             throw new IllegalStateException("Cannot load Configurations into the cache", e);
+        } finally {
+            if (refreshed && !loaded) {
+                resetFileIdentifier(configurationCacheKey);
+            }
         }
     }
 

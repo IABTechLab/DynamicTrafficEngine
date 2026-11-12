@@ -141,6 +141,30 @@ class UnchangedS3FileRefreshTest {
         verify(s3Client, times(2)).getObject(ArgumentMatchers.<GetObjectRequest>any());
     }
 
+    @Test
+    void refreshAfterFailedLoadWithUnchangedETagDownloadsAgain() {
+        byte[] corrupt = "not a bloom filter".getBytes(StandardCharsets.UTF_8);
+        byte[] valid = serializedBloomFilter("element");
+        when(s3Client.headObject(ArgumentMatchers.<HeadObjectRequest>any()))
+                .thenReturn(HeadObjectResponse.builder().eTag("etag-1").contentLength((long) valid.length).build());
+        // The first download fails to parse (e.g. a truncated read); the object and its ETag are unchanged.
+        when(s3Client.getObject(ArgumentMatchers.<GetObjectRequest>any()))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder().eTag("etag-1").build(), new ByteArrayInputStream(corrupt)))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder().eTag("etag-1").build(), new ByteArrayInputStream(valid)));
+        InMemoryDao<BloomFilter<String>> bloomFilterDao = new InMemoryDao<>();
+        BloomFilterModelLoader loader = new BloomFilterModelLoader(fileIdentifierCacheDao, bloomFilterDao, fileDao);
+        ModelResultLoaderInput input = new ModelResultLoaderInput(
+                BUCKET, "test-model", VENDOR, MODEL_IDENTIFIER, ModelValueType.LowValue, S3PathMode.STATIC);
+
+        assertFalse(loader.load(input));
+        assertTrue(loader.load(input));
+
+        verify(s3Client, times(2)).getObject(ArgumentMatchers.<GetObjectRequest>any());
+        assertTrue(bloomFilterDao.get(MODEL_IDENTIFIER, MODEL_IDENTIFIER).orElseThrow().mightContain("element"));
+    }
+
     private void stubS3Object(String eTag, byte[] body) {
         when(s3Client.headObject(ArgumentMatchers.<HeadObjectRequest>any()))
                 .thenReturn(HeadObjectResponse.builder().eTag(eTag).contentLength((long) body.length).build());
