@@ -27,19 +27,46 @@ import java.util.Optional;
 @Log4j2
 public class S3ObjectDao implements Dao<String, InputStream> {
 
-    private static final long MAX_S3_OBJECT_SIZE_BYTES = 30L * 1024 * 1024; // 30 MB
+    /** Default largest object {@link #getIfChanged} downloads: 30 MiB. */
+    public static final long DEFAULT_MAX_S3_OBJECT_SIZE_BYTES = 30L * 1024 * 1024;
 
     private final S3Client s3Client;
+    private final long maxObjectSizeBytes;
 
     public S3ObjectDao(S3Client s3Client) {
+        this(s3Client, DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
+    }
+
+    /**
+     * @param maxObjectSizeBytes the largest object to download; a larger one is skipped as not found. Must be
+     *                           positive.
+     */
+    public S3ObjectDao(S3Client s3Client, long maxObjectSizeBytes) {
         this.s3Client = s3Client;
+        this.maxObjectSizeBytes = checkMaxObjectSizeBytes(maxObjectSizeBytes);
+    }
+
+    /**
+     * Returns {@code maxObjectSizeBytes} if it is a valid cap.
+     *
+     * @throws IllegalArgumentException if it is not positive
+     */
+    public static long checkMaxObjectSizeBytes(long maxObjectSizeBytes) {
+        if (maxObjectSizeBytes <= 0) {
+            throw new IllegalArgumentException("maxObjectSizeBytes must be positive: " + maxObjectSizeBytes);
+        }
+        return maxObjectSizeBytes;
+    }
+
+    public long getMaxObjectSizeBytes() {
+        return maxObjectSizeBytes;
     }
 
     /**
      * Retrieves an object from Amazon S3 as an InputStream.
      * <p>
      * This method attempts to fetch the object specified by the bucket name and key from S3.
-     * If the object exceeds {@link #MAX_S3_OBJECT_SIZE_BYTES} (30 MB), it logs a warning
+     * If the object exceeds the configured maximum size (30 MiB by default), it logs a warning
      * and returns an empty Optional without reading the content.
      * If successful, it returns the object's content as an InputStream wrapped in an Optional.
      * If an error occurs during the retrieval process, it logs the error and returns an empty Optional.
@@ -77,9 +104,9 @@ public class S3ObjectDao implements Dao<String, InputStream> {
                     .build();
             HeadObjectResponse headResponse = s3Client.headObject(headRequest);
             Long contentLength = headResponse.contentLength();
-            if (contentLength != null && contentLength > MAX_S3_OBJECT_SIZE_BYTES) {
+            if (contentLength != null && contentLength > maxObjectSizeBytes) {
                 log.warn("S3 object {}/{} exceeds max size: {} bytes (limit: {} bytes). Skipping download.",
-                        bucketName, key, contentLength, MAX_S3_OBJECT_SIZE_BYTES);
+                        bucketName, key, contentLength, maxObjectSizeBytes);
                 return ConditionalGetResult.notFound();
             }
             if (knownVersion != null && knownVersion.equals(headResponse.eTag())) {

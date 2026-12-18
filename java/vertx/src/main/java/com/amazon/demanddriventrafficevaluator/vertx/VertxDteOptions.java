@@ -3,6 +3,7 @@
 
 package com.amazon.demanddriventrafficevaluator.vertx;
 
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 
 import java.util.concurrent.TimeUnit;
@@ -31,6 +32,11 @@ public class VertxDteOptions {
      * {@code init()}; each runs as a separate scheduled task. Raise it if you raise that timeout.
      */
     public static final long DEFAULT_MAX_WORKER_EXECUTE_TIME_MINUTES = 15L;
+    /**
+     * Default largest S3 object DTE downloads (configurations, model results and bloom filters): 30 MiB. A larger
+     * object is skipped as not found.
+     */
+    public static final long DEFAULT_MAX_S3_OBJECT_SIZE_BYTES = S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES;
 
     private String supplierName;
     private String bucket;
@@ -40,6 +46,7 @@ public class VertxDteOptions {
     private int workerPoolSize = DEFAULT_WORKER_POOL_SIZE;
     private long maxWorkerExecuteTime = DEFAULT_MAX_WORKER_EXECUTE_TIME_MINUTES;
     private TimeUnit maxWorkerExecuteTimeUnit = TimeUnit.MINUTES;
+    private long maxS3ObjectSizeBytes = DEFAULT_MAX_S3_OBJECT_SIZE_BYTES;
 
     public String getSupplierName() {
         return supplierName;
@@ -110,5 +117,18 @@ public class VertxDteOptions {
 
     public TimeUnit getMaxWorkerExecuteTimeUnit() {
         return maxWorkerExecuteTimeUnit;
+    }
+
+    public long getMaxS3ObjectSizeBytes() {
+        return maxS3ObjectSizeBytes;
+    }
+
+    /**
+     * Sets the largest S3 object DTE downloads; a larger one is skipped as not found. Raise it when a model result
+     * or bloom filter file can exceed {@link #DEFAULT_MAX_S3_OBJECT_SIZE_BYTES}. Must be positive.
+     */
+    public VertxDteOptions setMaxS3ObjectSizeBytes(long maxS3ObjectSizeBytes) {
+        this.maxS3ObjectSizeBytes = S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
+        return this;
     }
 }

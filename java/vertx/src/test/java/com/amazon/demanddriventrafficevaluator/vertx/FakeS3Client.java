@@ -34,6 +34,7 @@ final class FakeS3Client implements S3Client {
     private final List<String> eventLoopCalls = new CopyOnWriteArrayList<>();
     private final String eTag = UUID.randomUUID().toString();
     private volatile boolean failModelResult;
+    private volatile long modelResultSize = 1024L;
     private volatile boolean failModelConfiguration;
     private volatile CountDownLatch modelResultGate;
     private volatile boolean gateInterrupted;
@@ -68,6 +69,11 @@ final class FakeS3Client implements S3Client {
     /** Makes reading the rule-based model result throw; the periodic model load then logs and retries next period. */
     void failModelResult() {
         failModelResult = true;
+    }
+
+    /** Makes headObject report this content length for the rule-based model result, as a large hourly file would. */
+    void reportModelResultSize(long bytes) {
+        modelResultSize = bytes;
     }
 
     /** Makes reading the model configuration throw, which fails init(). */
@@ -111,7 +117,8 @@ final class FakeS3Client implements S3Client {
     @Override
     public HeadObjectResponse headObject(HeadObjectRequest request) {
         record(request.key());
-        return HeadObjectResponse.builder().contentLength(1024L).build();
+        boolean modelResult = request.key().startsWith(SSP + "/") && request.key().endsWith("/adsp_low-value_v2.csv");
+        return HeadObjectResponse.builder().contentLength(modelResult ? modelResultSize : 1024L).build();
     }
 
     @Override

@@ -251,6 +251,35 @@ class VertxDteTest {
     }
 
     @Test
+    void aModelResultOverTheS3ObjectSizeCapIsNotLoaded() throws Exception {
+        // Arrange: a model result just over the default 30 MiB cap
+        s3.reportModelResultSize(VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES + 1);
+
+        // Act
+        VertxDte dte = await(VertxDte.create(timers.vertx(), options()));
+
+        // Assert: the first model load finishes without loading it, so the LowValue model forwards
+        waitUntil(dte::isReady, WAIT_MS, "readiness after the skipped model load");
+        assertEquals(NOT_LOADED_RESPONSE, evaluate(dte));
+        await(dte.close());
+    }
+
+    @Test
+    void aRaisedS3ObjectSizeCapLoadsALargerModelResult() throws Exception {
+        // Arrange: the same model result, with the cap raised above it
+        s3.reportModelResultSize(VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES + 1);
+
+        // Act
+        VertxDte dte = await(VertxDte.create(timers.vertx(),
+                options().setMaxS3ObjectSizeBytes(2 * VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES)));
+
+        // Assert
+        waitUntil(dte::isReady, WAIT_MS, "readiness after the first model load");
+        assertEquals(LOADED_RESPONSE, evaluate(dte));
+        await(dte.close());
+    }
+
+    @Test
     void createFailsWithoutRequiredOptions() {
         Future<VertxDte> created = VertxDte.create(vertx, new VertxDteOptions());
         assertTrue(created.failed());
