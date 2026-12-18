@@ -5,6 +5,7 @@ package com.amazon.demanddriventrafficevaluator.vertx;
 
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.BidRequestEvaluator;
 import com.amazon.demanddriventrafficevaluator.factory.BidRequestEvaluatorFactory;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -72,6 +73,7 @@ public final class VertxDte {
         long maxExecuteTime;
         TimeUnit maxExecuteTimeUnit;
         long maxS3ObjectSizeBytes;
+        S3ObjectListener s3ObjectListener;
         Context caller;
         try {
             Objects.requireNonNull(vertx, "vertx");
@@ -84,6 +86,7 @@ public final class VertxDte {
             maxExecuteTime = options.getMaxWorkerExecuteTime();
             maxExecuteTimeUnit = Objects.requireNonNull(options.getMaxWorkerExecuteTimeUnit(), "maxWorkerExecuteTimeUnit");
             maxS3ObjectSizeBytes = options.getMaxS3ObjectSizeBytes();
+            s3ObjectListener = Objects.requireNonNull(options.getS3ObjectListener(), "s3ObjectListener");
             if (poolSize < 1) {
                 throw new IllegalArgumentException("workerPoolSize must be at least 1: " + poolSize);
             }
@@ -99,7 +102,7 @@ public final class VertxDte {
             Future<VertxDte> started;
             try {
                 started = start(vertx, poolName, poolSize, maxExecuteTime, maxExecuteTimeUnit, supplierName,
-                        credentialsProvider, region, bucket, maxS3ObjectSizeBytes);
+                        credentialsProvider, region, bucket, maxS3ObjectSizeBytes, s3ObjectListener);
             } catch (Throwable e) {
                 // for example a linkage error from an unsupported Vert.x version: fail the future, never leave it pending
                 started = Future.failedFuture(e);
@@ -121,7 +124,7 @@ public final class VertxDte {
     private static Future<VertxDte> start(Vertx vertx, String poolName, int poolSize, long maxExecuteTime,
                                           TimeUnit maxExecuteTimeUnit, String supplierName,
                                           AwsCredentialsProvider credentialsProvider, String region, String bucket,
-                                          long maxS3ObjectSizeBytes) {
+                                          long maxS3ObjectSizeBytes, S3ObjectListener s3ObjectListener) {
         VertxScheduledExecutorService executor;
         try {
             executor = new VertxScheduledExecutorService(vertx, poolName, poolSize, maxExecuteTime, maxExecuteTimeUnit);
@@ -135,7 +138,7 @@ public final class VertxDte {
             initialized = executor.worker().executeBlocking(() -> {
                 // Building the factory also builds the S3 client, so it runs on the worker too.
                 BidRequestEvaluatorFactory factory = BidRequestEvaluatorFactory.create(supplierName,
-                        credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
+                        credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes, s3ObjectListener);
                 created.set(factory);
                 factory.getTaskInitializer().init();
                 return new VertxDte(executor, factory);

@@ -10,6 +10,7 @@ import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.DelegatingMo
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.ModelEvaluationResultsAggregator;
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.ModelEvaluator;
 import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import com.amazon.demanddriventrafficevaluator.task.TaskInitializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -211,6 +212,39 @@ class DefaultBidRequestEvaluatorFactoryTest {
                     "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, 0L));
             assertThrows(IllegalArgumentException.class, () -> new DefaultTaskInitializerFactory(
                     "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, -1L));
+        }
+        verify(clients, never()).getS3Client(any(), any());
+    }
+
+    @Test
+    void theS3ObjectListenerDefaultsToNoOp() {
+        assertSame(S3ObjectListener.NO_OP, factory.s3ObjectListener());
+        assertSame(S3ObjectListener.NO_OP, factory.defaultTaskInitializerFactory.s3ObjectListener());
+    }
+
+    @Test
+    void theS3ObjectListenerReachesBothDaos() {
+        S3ObjectListener listener = new S3ObjectListener() {
+        };
+        DefaultBidRequestEvaluatorFactory created = (DefaultBidRequestEvaluatorFactory) BidRequestEvaluatorFactory.create(
+                "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, 1024L, listener);
+
+        assertSame(listener, created.s3ObjectListener(), "bloom filter loads");
+        assertSame(listener, created.defaultTaskInitializerFactory.s3ObjectListener(),
+                "configuration and rule-based model loads");
+        assertEquals(1024L, created.maxS3ObjectSizeBytes());
+    }
+
+    @Test
+    void aNullS3ObjectListenerIsRejectedBeforeTheSharedS3ClientIsBuilt() {
+        AWSServiceClientFactory clients = mock(AWSServiceClientFactory.class);
+        try (MockedStatic<AWSServiceClientFactory> singleton = mockStatic(AWSServiceClientFactory.class)) {
+            singleton.when(AWSServiceClientFactory::getInstance).thenReturn(clients);
+
+            assertThrows(NullPointerException.class, () -> BidRequestEvaluatorFactory.create(
+                    "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, 1024L, null));
+            assertThrows(NullPointerException.class, () -> new DefaultTaskInitializerFactory(
+                    "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, 1024L, null));
         }
         verify(clients, never()).getS3Client(any(), any());
     }
