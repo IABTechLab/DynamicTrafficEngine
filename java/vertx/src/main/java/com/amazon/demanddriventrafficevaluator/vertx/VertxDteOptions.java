@@ -4,8 +4,10 @@
 package com.amazon.demanddriventrafficevaluator.vertx;
 
 import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -47,6 +49,7 @@ public class VertxDteOptions {
     private long maxWorkerExecuteTime = DEFAULT_MAX_WORKER_EXECUTE_TIME_MINUTES;
     private TimeUnit maxWorkerExecuteTimeUnit = TimeUnit.MINUTES;
     private long maxS3ObjectSizeBytes = DEFAULT_MAX_S3_OBJECT_SIZE_BYTES;
+    private S3ObjectListener s3ObjectListener = S3ObjectListener.NO_OP;
 
     public String getSupplierName() {
         return supplierName;
@@ -129,6 +132,21 @@ public class VertxDteOptions {
      */
     public VertxDteOptions setMaxS3ObjectSizeBytes(long maxS3ObjectSizeBytes) {
         this.maxS3ObjectSizeBytes = S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
+        return this;
+    }
+
+    public S3ObjectListener getS3ObjectListener() {
+        return s3ObjectListener;
+    }
+
+    /**
+     * Sets the listener told when an S3 object (configuration, model result or bloom filter) is skipped as too
+     * large, is missing, or cannot be read, for example to count it as a metric. It is called inline on the thread
+     * that loads the file, once per attempt, and calls can overlap; see {@link S3ObjectListener}. The default does
+     * nothing.
+     */
+    public VertxDteOptions setS3ObjectListener(S3ObjectListener s3ObjectListener) {
+        this.s3ObjectListener = Objects.requireNonNull(s3ObjectListener, "s3ObjectListener");
         return this;
     }
 }

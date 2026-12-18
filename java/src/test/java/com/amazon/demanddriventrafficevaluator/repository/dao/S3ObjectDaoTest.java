@@ -14,6 +14,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.InputStream;
@@ -24,10 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -240,5 +245,122 @@ class S3ObjectDaoTest {
     void aNonPositiveCapIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> new S3ObjectDao(mockS3Client, 0L));
         assertThrows(IllegalArgumentException.class, () -> new S3ObjectDao(mockS3Client, -1L));
+    }
+
+    @Test
+    void theListenerDefaultsToNoOp() {
+        assertEquals(S3ObjectListener.NO_OP, new S3ObjectDao(mockS3Client).getListener());
+        assertEquals(S3ObjectListener.NO_OP, new S3ObjectDao(mockS3Client, 1L).getListener());
+    }
+
+    @Test
+    void aNullListenerIsRejected() {
+        assertThrows(NullPointerException.class, () -> new S3ObjectDao(mockS3Client, 1L, null));
+    }
+
+    @Test
+    void theListenerIsToldAboutAnObjectOverTheCap() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(101L).eTag("e1").build());
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+
+        verify(listener).onObjectTooLarge("bucket", "key", 101L, 100L);
+        verify(mockS3Client, never()).getObject(any(GetObjectRequest.class));
+    }
+
+    @Test
+    void theListenerIsToldAboutAMissingObject() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().statusCode(404).message("Not Found").build());
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+
+        verify(listener).onObjectNotFound("bucket", "key");
+        verify(listener, never()).onObjectError(anyString(), anyString(), any());
+    }
+
+    @Test
+    void theListenerIsToldAboutAnyOtherError() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        S3Exception denied = (S3Exception) S3Exception.builder().statusCode(403).message("Access Denied").build();
+        when(mockS3Client.headObject(any(HeadObjectRequest.class))).thenThrow(denied);
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+
+        verify(listener).onObjectError("bucket", "key", denied);
+        verify(listener, never()).onObjectNotFound(anyString(), anyString());
+    }
+
+    @Test
+    void theListenerIsNotToldAboutAFetchedOrUnchangedObject() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(100L).eTag("e1").build());
+        when(mockS3Client.getObject(any(GetObjectRequest.class))).thenReturn(mockResponseResponseInputStream);
+
+        assertTrue(dao.getIfChanged("bucket", "key", null).getValue().isPresent());
+        assertTrue(dao.getIfChanged("bucket", "key", "e1").isNotModified());
+
+        verifyNoInteractions(listener);
+    }
+
+    @Test
+    void aThrowingListenerDoesNotChangeTheResult() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        doThrow(new IllegalStateException("listener bug")).when(listener)
+                .onObjectTooLarge(anyString(), anyString(), anyLong(), anyLong());
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(101L).build());
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+        verify(listener).onObjectTooLarge("bucket", "key", 101L, 100L);
+        verify(listener, never()).onObjectError(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aPlain404IsAMissingObject() {
+        S3ObjectListener listener = mock(S3ObjectListener.class);
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(S3Exception.builder().statusCode(404).message("Not Found").build());
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+
+        verify(listener).onObjectNotFound("bucket", "key");
+        verify(listener, never()).onObjectError(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aListenerThrowingACheckedExceptionDoesNotChangeTheResult() {
+        // A listener written in another JVM language can throw a checked exception the interface does not declare.
+        S3ObjectListener listener = new S3ObjectListener() {
+            @Override
+            public void onObjectNotFound(String bucketName, String key) {
+                S3ObjectDaoTest.<RuntimeException>sneakyThrow(new java.io.IOException("listener bug"));
+            }
+        };
+        S3ObjectDao dao = new S3ObjectDao(mockS3Client, 100L, listener);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().statusCode(404).message("Not Found").build());
+
+        assertNotFound(dao.getIfChanged("bucket", "key", null));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void sneakyThrow(Throwable e) throws E {
+        throw (E) e;
+    }
+
+    private static void assertNotFound(ConditionalGetResult<InputStream> result) {
+        assertFalse(result.isNotModified());
+        assertTrue(result.getValue().isEmpty());
     }
 }

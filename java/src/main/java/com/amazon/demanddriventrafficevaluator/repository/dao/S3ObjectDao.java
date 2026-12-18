@@ -8,8 +8,11 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.InputStream;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -32,6 +35,7 @@ public class S3ObjectDao implements Dao<String, InputStream> {
 
     private final S3Client s3Client;
     private final long maxObjectSizeBytes;
+    private final S3ObjectListener listener;
 
     public S3ObjectDao(S3Client s3Client) {
         this(s3Client, DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
@@ -42,8 +46,18 @@ public class S3ObjectDao implements Dao<String, InputStream> {
      *                           positive.
      */
     public S3ObjectDao(S3Client s3Client, long maxObjectSizeBytes) {
+        this(s3Client, maxObjectSizeBytes, S3ObjectListener.NO_OP);
+    }
+
+    /**
+     * @param maxObjectSizeBytes the largest object to download; a larger one is skipped as not found. Must be
+     *                           positive.
+     * @param listener           told when an object is skipped as too large, is missing, or cannot be read
+     */
+    public S3ObjectDao(S3Client s3Client, long maxObjectSizeBytes, S3ObjectListener listener) {
         this.s3Client = s3Client;
         this.maxObjectSizeBytes = checkMaxObjectSizeBytes(maxObjectSizeBytes);
+        this.listener = Objects.requireNonNull(listener, "listener");
     }
 
     /**
@@ -62,6 +76,10 @@ public class S3ObjectDao implements Dao<String, InputStream> {
         return maxObjectSizeBytes;
     }
 
+    public S3ObjectListener getListener() {
+        return listener;
+    }
+
     /**
      * Retrieves an object from Amazon S3 as an InputStream.
      * <p>
@@ -70,6 +88,8 @@ public class S3ObjectDao implements Dao<String, InputStream> {
      * and returns an empty Optional without reading the content.
      * If successful, it returns the object's content as an InputStream wrapped in an Optional.
      * If an error occurs during the retrieval process, it logs the error and returns an empty Optional.
+     * An object over the size limit, a missing object and any other error are also reported to this DAO's
+     * {@link S3ObjectListener}.
      * </p>
      *
      * @param bucketName The name of the S3 bucket containing the object.
@@ -107,6 +127,7 @@ public class S3ObjectDao implements Dao<String, InputStream> {
             if (contentLength != null && contentLength > maxObjectSizeBytes) {
                 log.warn("S3 object {}/{} exceeds max size: {} bytes (limit: {} bytes). Skipping download.",
                         bucketName, key, contentLength, maxObjectSizeBytes);
+                tell(() -> listener.onObjectTooLarge(bucketName, key, contentLength, maxObjectSizeBytes));
                 return ConditionalGetResult.notFound();
             }
             if (knownVersion != null && knownVersion.equals(headResponse.eTag())) {
@@ -121,7 +142,28 @@ public class S3ObjectDao implements Dao<String, InputStream> {
             return ConditionalGetResult.found(s3Client.getObject(getObjectRequest));
         } catch (Exception e) {
             log.error("Error getting object with key {} from S3", key, e);
+            if (isNotFound(e)) {
+                tell(() -> listener.onObjectNotFound(bucketName, key));
+            } else {
+                tell(() -> listener.onObjectError(bucketName, key, e));
+            }
             return ConditionalGetResult.notFound();
+        }
+    }
+
+    // A missing key: HeadObject has no body, so the SDK reports it as a 404 rather than always as NoSuchKeyException.
+    private static boolean isNotFound(Exception e) {
+        return e instanceof NoSuchKeyException
+                || (e instanceof S3Exception && ((S3Exception) e).statusCode() == 404);
+    }
+
+    // A listener must never change the result of a load. Exception, not only RuntimeException: a listener written in
+    // another JVM language can throw a checked exception the interface does not declare. Errors still propagate.
+    private static void tell(Runnable notification) {
+        try {
+            notification.run();
+        } catch (Exception e) {
+            log.warn("S3ObjectListener threw; ignoring it", e);
         }
     }
 

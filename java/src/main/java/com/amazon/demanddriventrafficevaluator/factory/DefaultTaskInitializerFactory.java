@@ -10,6 +10,7 @@ import com.amazon.demanddriventrafficevaluator.modelfeature.transformer.Transfor
 import com.amazon.demanddriventrafficevaluator.repository.dao.Dao;
 import com.amazon.demanddriventrafficevaluator.repository.dao.LocalCacheDao;
 import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import com.amazon.demanddriventrafficevaluator.repository.entity.ExperimentConfiguration;
 import com.amazon.demanddriventrafficevaluator.repository.entity.ModelConfiguration;
 import com.amazon.demanddriventrafficevaluator.repository.loader.DefaultLoader;
@@ -38,6 +39,7 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.services.s3.S3Client;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
@@ -94,11 +96,21 @@ public class DefaultTaskInitializerFactory {
      * downloading S3 objects up to {@code maxS3ObjectSizeBytes}; a larger one is skipped as not found.
      */
     public DefaultTaskInitializerFactory(String sspIdentifier, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes) {
+        this(sspIdentifier, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes, S3ObjectListener.NO_OP);
+    }
+
+    /**
+     * Same as {@link #DefaultTaskInitializerFactory(String, AwsCredentialsProvider, String, String, ScheduledExecutorService, long)},
+     * telling {@code s3ObjectListener} when a configuration or model result file is skipped as too large, is missing,
+     * or cannot be read.
+     */
+    public DefaultTaskInitializerFactory(String sspIdentifier, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes, S3ObjectListener s3ObjectListener) {
         // Before the S3 client: the JVM-wide client is built by the first caller, so an invalid call must not build it.
         S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
+        Objects.requireNonNull(s3ObjectListener, "s3ObjectListener");
         this.sspIdentifier = sspIdentifier;
         this.s3Client = AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region);
-        this.fileDao = new S3ObjectDao(s3Client, maxS3ObjectSizeBytes);
+        this.fileDao = new S3ObjectDao(s3Client, maxS3ObjectSizeBytes, s3ObjectListener);
         this.bucket = bucket;
         this.executor = executor;
     }
@@ -106,6 +118,11 @@ public class DefaultTaskInitializerFactory {
     /** The largest S3 object this factory's loads download. */
     long maxS3ObjectSizeBytes() {
         return fileDao.getMaxObjectSizeBytes();
+    }
+
+    /** The listener this factory's loads report skipped or failed S3 objects to. */
+    S3ObjectListener s3ObjectListener() {
+        return fileDao.getListener();
     }
 
     /**
