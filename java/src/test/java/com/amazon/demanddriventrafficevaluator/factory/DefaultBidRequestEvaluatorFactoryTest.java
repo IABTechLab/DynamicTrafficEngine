@@ -9,12 +9,14 @@ import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.Configurable
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.DelegatingModelEvaluator;
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.ModelEvaluationResultsAggregator;
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.ModelEvaluator;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
 import com.amazon.demanddriventrafficevaluator.task.TaskInitializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 
@@ -23,7 +25,13 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mockConstruction;
 
 @ExtendWith(MockitoExtension.class)
@@ -172,5 +180,38 @@ class DefaultBidRequestEvaluatorFactoryTest {
         } catch (NoSuchFieldException | IllegalAccessException e) {
             throw new RuntimeException("Failed to read executor field", e);
         }
+    }
+
+    @Test
+    void theS3ObjectSizeCapDefaultsTo30MiB() {
+        assertEquals(S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES, factory.maxS3ObjectSizeBytes());
+        assertEquals(S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES, factory.defaultTaskInitializerFactory.maxS3ObjectSizeBytes());
+    }
+
+    @Test
+    void theS3ObjectSizeCapReachesBothDaos() {
+        long cap = 256L * 1024 * 1024;
+        BidRequestEvaluatorFactory created = BidRequestEvaluatorFactory.create(
+                "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, cap);
+
+        DefaultBidRequestEvaluatorFactory defaultFactory = (DefaultBidRequestEvaluatorFactory) created;
+        assertEquals(cap, defaultFactory.maxS3ObjectSizeBytes(), "bloom filter loads");
+        assertEquals(cap, defaultFactory.defaultTaskInitializerFactory.maxS3ObjectSizeBytes(),
+                "configuration and rule-based model loads");
+    }
+
+    @Test
+    void anInvalidS3ObjectSizeCapIsRejectedBeforeTheSharedS3ClientIsBuilt() {
+        // The JVM-wide S3 client is built by the first caller, so a rejected call must not be the one that builds it.
+        AWSServiceClientFactory clients = mock(AWSServiceClientFactory.class);
+        try (MockedStatic<AWSServiceClientFactory> singleton = mockStatic(AWSServiceClientFactory.class)) {
+            singleton.when(AWSServiceClientFactory::getInstance).thenReturn(clients);
+
+            assertThrows(IllegalArgumentException.class, () -> BidRequestEvaluatorFactory.create(
+                    "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, 0L));
+            assertThrows(IllegalArgumentException.class, () -> new DefaultTaskInitializerFactory(
+                    "testSupplier", mockCredentialsProvider, "us-west-2", "test-bucket", mockExecutor, -1L));
+        }
+        verify(clients, never()).getS3Client(any(), any());
     }
 }

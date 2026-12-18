@@ -37,7 +37,6 @@ import org.apache.commons.configuration2.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.services.s3.S3Client;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -67,7 +66,7 @@ public class DefaultTaskInitializerFactory {
 
     private final String sspIdentifier;
     private final S3Client s3Client;
-    private final Dao<String, InputStream> fileDao;
+    private final S3ObjectDao fileDao;
     private final String bucket;
 
     private final ScheduledExecutorService executor;
@@ -87,11 +86,26 @@ public class DefaultTaskInitializerFactory {
     }
 
     public DefaultTaskInitializerFactory(String sspIdentifier, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor) {
+        this(sspIdentifier, credentialsProvider, region, bucket, executor, S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
+    }
+
+    /**
+     * Same as {@link #DefaultTaskInitializerFactory(String, AwsCredentialsProvider, String, String, ScheduledExecutorService)},
+     * downloading S3 objects up to {@code maxS3ObjectSizeBytes}; a larger one is skipped as not found.
+     */
+    public DefaultTaskInitializerFactory(String sspIdentifier, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes) {
+        // Before the S3 client: the JVM-wide client is built by the first caller, so an invalid call must not build it.
+        S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
         this.sspIdentifier = sspIdentifier;
         this.s3Client = AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region);
-        this.fileDao = new S3ObjectDao(s3Client);
+        this.fileDao = new S3ObjectDao(s3Client, maxS3ObjectSizeBytes);
         this.bucket = bucket;
         this.executor = executor;
+    }
+
+    /** The largest S3 object this factory's loads download. */
+    long maxS3ObjectSizeBytes() {
+        return fileDao.getMaxObjectSizeBytes();
     }
 
     /**

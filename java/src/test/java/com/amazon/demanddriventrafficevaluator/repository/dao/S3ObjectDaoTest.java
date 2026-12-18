@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -190,5 +191,54 @@ class S3ObjectDaoTest {
         // Act & Assert
         assertThrows(UnsupportedOperationException.class,
                 () -> s3ObjectDao.put(bucketName, key, inputStream));
+    }
+
+    @Test
+    void theDefaultCapIs30MiB() {
+        assertEquals(30L * 1024 * 1024, S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
+        assertEquals(S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES, s3ObjectDao.getMaxObjectSizeBytes());
+    }
+
+    @Test
+    void anObjectOverTheDefaultCapIsSkipped() {
+        when(mockS3Client.headObject(any(HeadObjectRequest.class))).thenReturn(
+                HeadObjectResponse.builder().contentLength(S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES + 1).build());
+
+        Optional<InputStream> result = s3ObjectDao.get("testBucket", "testKey");
+
+        assertFalse(result.isPresent());
+        verify(mockS3Client, never()).getObject(any(GetObjectRequest.class));
+    }
+
+    @Test
+    void anObjectOverAConfiguredCapIsSkipped() {
+        S3ObjectDao capped = new S3ObjectDao(mockS3Client, 1000L);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(1001L).build());
+
+        Optional<InputStream> result = capped.get("testBucket", "testKey");
+
+        assertFalse(result.isPresent());
+        verify(mockS3Client, never()).getObject(any(GetObjectRequest.class));
+    }
+
+    @Test
+    void anObjectUnderARaisedCapIsFetched() {
+        // 71.1 MiB, the size of the 3PX bloom filter that the default cap skips
+        S3ObjectDao raised = new S3ObjectDao(mockS3Client, 256L * 1024 * 1024);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(74_554_163L).build());
+        when(mockS3Client.getObject(any(GetObjectRequest.class))).thenReturn(mockResponseResponseInputStream);
+
+        Optional<InputStream> result = raised.get("testBucket", "testKey");
+
+        assertTrue(result.isPresent());
+        assertEquals(256L * 1024 * 1024, raised.getMaxObjectSizeBytes());
+    }
+
+    @Test
+    void aNonPositiveCapIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new S3ObjectDao(mockS3Client, 0L));
+        assertThrows(IllegalArgumentException.class, () -> new S3ObjectDao(mockS3Client, -1L));
     }
 }

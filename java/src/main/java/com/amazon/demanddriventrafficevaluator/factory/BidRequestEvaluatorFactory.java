@@ -39,6 +39,14 @@ public abstract class BidRequestEvaluatorFactory implements AutoCloseable {
         return new DefaultBidRequestEvaluatorFactory(supplierName, credentialsProvider, region, bucket, executor);
     }
 
+    /**
+     * Same as {@link #create(String, AwsCredentialsProvider, String, String, ScheduledExecutorService)}, downloading
+     * S3 objects up to {@code maxS3ObjectSizeBytes} (30 MiB by default); a larger one is skipped as not found.
+     */
+    public static BidRequestEvaluatorFactory create(String supplierName, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes) {
+        return new DefaultBidRequestEvaluatorFactory(supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
+    }
+
     public abstract TaskInitializer getTaskInitializer();
 
     public abstract BidRequestEvaluator getEvaluator();

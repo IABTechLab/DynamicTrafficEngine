@@ -45,7 +45,6 @@ import lombok.extern.log4j.Log4j2;
 import org.apache.commons.configuration2.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +83,7 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
     private final BloomFilterDao bloomFilterDao;
     private final String bucket;
     private final ScheduledExecutorService executor;
-    private final Dao<String, InputStream> fileDao;
+    private final S3ObjectDao fileDao;
     private final boolean ownsExecutor;
     private volatile boolean closed;
     // The stage two tasks, built by the first getTaskInitializer() call and reused by every later one, so that
@@ -136,6 +135,22 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
         this(supplierName, credentialsProvider, region, bucket, executor, false);
     }
 
+    /**
+     * Same as {@link #DefaultBidRequestEvaluatorFactory(String, AwsCredentialsProvider, String, String,
+     * ScheduledExecutorService)}, downloading S3 objects (configurations, model results and bloom filters) up to
+     * {@code maxS3ObjectSizeBytes}; a larger one is skipped as not found.
+     */
+    public DefaultBidRequestEvaluatorFactory(
+            String supplierName,
+            AwsCredentialsProvider credentialsProvider,
+            String region,
+            String bucket,
+            ScheduledExecutorService executor,
+            long maxS3ObjectSizeBytes
+    ) {
+        this(supplierName, credentialsProvider, region, bucket, executor, false, maxS3ObjectSizeBytes);
+    }
+
     private DefaultBidRequestEvaluatorFactory(
             String supplierName,
             AwsCredentialsProvider credentialsProvider,
@@ -144,13 +159,35 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
             ScheduledExecutorService executor,
             boolean ownsExecutor
     ) {
+        this(supplierName, credentialsProvider, region, bucket, executor, ownsExecutor,
+                S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
+    }
+
+    private DefaultBidRequestEvaluatorFactory(
+            String supplierName,
+            AwsCredentialsProvider credentialsProvider,
+            String region,
+            String bucket,
+            ScheduledExecutorService executor,
+            boolean ownsExecutor,
+            long maxS3ObjectSizeBytes
+    ) {
+        // Before the S3 client: the JVM-wide client is built by the first caller, so an invalid call must not build it.
+        S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
         this.sspIdentifier = supplierName;
-        this.defaultTaskInitializerFactory = new DefaultTaskInitializerFactory(supplierName, credentialsProvider, region, bucket, executor);
+        this.defaultTaskInitializerFactory = new DefaultTaskInitializerFactory(
+                supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
         this.bloomFilterDao = new BloomFilterDao();
         this.bucket = bucket;
         this.executor = executor;
-        this.fileDao = new S3ObjectDao(AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region));
+        this.fileDao = new S3ObjectDao(
+                AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region), maxS3ObjectSizeBytes);
         this.ownsExecutor = ownsExecutor;
+    }
+
+    /** The largest S3 object this factory's loads download. */
+    long maxS3ObjectSizeBytes() {
+        return fileDao.getMaxObjectSizeBytes();
     }
 
     @Override

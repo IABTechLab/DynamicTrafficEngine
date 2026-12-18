@@ -71,6 +71,7 @@ public final class VertxDte {
         int poolSize;
         long maxExecuteTime;
         TimeUnit maxExecuteTimeUnit;
+        long maxS3ObjectSizeBytes;
         Context caller;
         try {
             Objects.requireNonNull(vertx, "vertx");
@@ -82,6 +83,7 @@ public final class VertxDte {
             poolSize = options.getWorkerPoolSize();
             maxExecuteTime = options.getMaxWorkerExecuteTime();
             maxExecuteTimeUnit = Objects.requireNonNull(options.getMaxWorkerExecuteTimeUnit(), "maxWorkerExecuteTimeUnit");
+            maxS3ObjectSizeBytes = options.getMaxS3ObjectSizeBytes();
             if (poolSize < 1) {
                 throw new IllegalArgumentException("workerPoolSize must be at least 1: " + poolSize);
             }
@@ -97,7 +99,7 @@ public final class VertxDte {
             Future<VertxDte> started;
             try {
                 started = start(vertx, poolName, poolSize, maxExecuteTime, maxExecuteTimeUnit, supplierName,
-                        credentialsProvider, region, bucket);
+                        credentialsProvider, region, bucket, maxS3ObjectSizeBytes);
             } catch (Throwable e) {
                 // for example a linkage error from an unsupported Vert.x version: fail the future, never leave it pending
                 started = Future.failedFuture(e);
@@ -118,7 +120,8 @@ public final class VertxDte {
     // Runs on a thread with no Vert.x context; see create().
     private static Future<VertxDte> start(Vertx vertx, String poolName, int poolSize, long maxExecuteTime,
                                           TimeUnit maxExecuteTimeUnit, String supplierName,
-                                          AwsCredentialsProvider credentialsProvider, String region, String bucket) {
+                                          AwsCredentialsProvider credentialsProvider, String region, String bucket,
+                                          long maxS3ObjectSizeBytes) {
         VertxScheduledExecutorService executor;
         try {
             executor = new VertxScheduledExecutorService(vertx, poolName, poolSize, maxExecuteTime, maxExecuteTimeUnit);
@@ -132,7 +135,7 @@ public final class VertxDte {
             initialized = executor.worker().executeBlocking(() -> {
                 // Building the factory also builds the S3 client, so it runs on the worker too.
                 BidRequestEvaluatorFactory factory = BidRequestEvaluatorFactory.create(supplierName,
-                        credentialsProvider, region, bucket, executor);
+                        credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
                 created.set(factory);
                 factory.getTaskInitializer().init();
                 return new VertxDte(executor, factory);
