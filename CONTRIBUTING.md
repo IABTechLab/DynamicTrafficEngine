@@ -1,59 +1,23 @@
-# Contributing Guidelines
+# Contribution Terms (IPR)
 
-Thank you for your interest in contributing to our project. Whether it's a bug report, new feature, correction, or additional
-documentation, we greatly value feedback and contributions from our community.
+**Read this before filing any issues and Pull Requests..**
 
-Please read through this document before submitting any issues or pull requests to ensure we have all the necessary
-information to effectively respond to your bug report or contribution.
+By submitting a contribution to this repository (including a pull request, issue, comment, or other material), you agree, on behalf of yourself and any entity you represent, that:
 
+**(a) Copyright.** Your contribution is licensed to IAB Tech Lab under the license as described in LICENSE,md file in this repository. For example, it is Creative Commons Attribution 3.0 or 4.0 License for specifications and guidance documents and for software code in the repository, the Apache License 2.0, and may be used, modified, and made available to the public under that license.
 
-## Reporting Bugs/Feature Requests
+**(b) Patents.** You grant IAB Tech Lab and each implementer of the this Specification and/or Software a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable license under any patent claims owned or controlled by you or your affiliates that are necessarily infringed by implementing the portions of the Specification that incorporate your contribution, to make, have made, use, sell, offer to sell, import, and otherwise distribute implementations of the Specification and /or Software. This license terminates as to any party that asserts a patent infringement claim against an implementation of the Specification.
 
-We welcome you to use the GitHub issue tracker to report bugs or suggest features.
+**(c) Authority.** You have the right to submit the contribution and grant these licenses, including, if you are contributing on behalf of your employer, your employer's authorization.
 
-When filing an issue, please check existing open, or recently closed, issues to make sure somebody else hasn't already
-reported the issue. Please try to include as much information as you can. Details like these are incredibly useful:
+**(d) IAB Tech Lab members.** If you are an IAB Tech Lab member, your contributions remain subject to the [IAB Tech Lab IPR Policy,](https://iabtechlab.com/ipr-iab-techlab/acknowledge-ipr/) which controls in the event of any conflict with these terms.
 
-* A reproducible test case or series of steps
-* The version of our code being used
-* Any modifications you've made relevant to the bug
-* Anything unusual about your environment or deployment
+If you cannot agree to these terms, please do not submit a contribution and contact support@iabtechlab.com instead.
 
+Licensing of the repository:  Full terms are described in LICENSE.md
 
-## Contributing via Pull Requests
-Contributions via pull requests are much appreciated. Before sending us a pull request, please ensure that:
+**Do not file anything you consider confidential. This repository is public. Rate cards, deal terms, client names and inventory data filed here are public the moment you press submit. Anonymise your examples.**
 
-1. You are working against the latest source on the *main* branch.
-2. You check existing open, and recently merged, pull requests to make sure someone else hasn't addressed the problem already.
-3. You open an issue to discuss any significant work - we would hate for your time to be wasted.
+## Code of conduct
 
-To send us a pull request, please:
-
-1. Fork the repository.
-2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
-3. Ensure local tests pass.
-4. Commit to your fork using clear commit messages.
-5. Send us a pull request, answering any default questions in the pull request interface.
-6. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
-
-GitHub provides additional document on [forking a repository](https://help.github.com/articles/fork-a-repo/) and
-[creating a pull request](https://help.github.com/articles/creating-a-pull-request/).
-
-
-## Finding contributions to work on
-Looking at the existing issues is a great way to find something to contribute on. As our projects, by default, use the default GitHub issue labels (enhancement/bug/duplicate/help wanted/invalid/question/wontfix), looking at any 'help wanted' issues is a great place to start.
-
-
-## Code of Conduct
-This project has adopted the [Amazon Open Source Code of Conduct](https://aws.github.io/code-of-conduct).
-For more information see the [Code of Conduct FAQ](https://aws.github.io/code-of-conduct-faq) or contact
-opensource-codeofconduct@amazon.com with any additional questions or comments.
-
-
-## Security issue notifications
-If you discover a potential security issue in this project we ask that you notify AWS/Amazon Security via our [vulnerability reporting page](http://aws.amazon.com/security/vulnerability-reporting/). Please do **not** create a public github issue.
-
-
-## Licensing
-
-See the [LICENSE](LICENSE) file for our project's licensing. We will ask you to confirm the licensing of your contribution.
+Participation is governed by CODE_OF_CONDUCT.md. Debate the specification, not the people commenting on it.
