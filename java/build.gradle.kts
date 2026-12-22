@@ -50,7 +50,6 @@ dependencies {
     implementation(libs.guava)
     implementation("org.apache.commons:commons-lang3:3.0")
     implementation("com.jayway.jsonpath:json-path:2.9.0")
-    implementation("io.github.resilience4j:resilience4j-retry:2.2.0")
     implementation(enforcedPlatform("com.fasterxml.jackson:jackson-bom:2.17.0"))
     implementation("com.fasterxml.jackson.core:jackson-core")
     implementation("com.fasterxml.jackson.core:jackson-annotations")

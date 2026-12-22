@@ -73,13 +73,6 @@ Package URL (PURL): pkg:maven/org.apache.commons/commons-text@1.10.0?type=jar
 Licenses:
   - Apache-2.0 (No URL provided)
 
-Component: resilience4j-retry
-Version: 2.2.0
-Publisher: Unknown
-Package URL (PURL): pkg:maven/io.github.resilience4j/resilience4j-retry@2.2.0?type=jar
-Licenses:
-  - Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
-
 Component: checker-qual
 Version: 3.8.0
 Publisher: Unknown
@@ -920,13 +913,6 @@ Publisher: Unknown
 Package URL (PURL): pkg:maven/com.google.guava/guava@33.2.1-jre?type=jar
 Licenses:
   - Apache-2.0 (No URL provided)
-
-Component: resilience4j-core
-Version: 2.2.0
-Publisher: Unknown
-Package URL (PURL): pkg:maven/io.github.resilience4j/resilience4j-core@2.2.0?type=jar
-Licenses:
-  - Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 
 Component: httpcore
 Version: 4.4.13
