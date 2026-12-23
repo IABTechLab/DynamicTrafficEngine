@@ -22,6 +22,7 @@ import com.amazon.demanddriventrafficevaluator.repository.dao.BloomFilterDao;
 import com.amazon.demanddriventrafficevaluator.repository.dao.Dao;
 import com.amazon.demanddriventrafficevaluator.repository.dao.LocalCacheDao;
 import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectDao;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import com.amazon.demanddriventrafficevaluator.repository.entity.ModelConfiguration;
 import com.amazon.demanddriventrafficevaluator.repository.entity.ModelFormat;
 import com.amazon.demanddriventrafficevaluator.repository.loader.DefaultLoader;
@@ -48,6 +49,7 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
@@ -148,7 +150,26 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
             ScheduledExecutorService executor,
             long maxS3ObjectSizeBytes
     ) {
-        this(supplierName, credentialsProvider, region, bucket, executor, false, maxS3ObjectSizeBytes);
+        this(supplierName, credentialsProvider, region, bucket, executor, false, maxS3ObjectSizeBytes,
+                S3ObjectListener.NO_OP);
+    }
+
+    /**
+     * Same as {@link #DefaultBidRequestEvaluatorFactory(String, AwsCredentialsProvider, String, String,
+     * ScheduledExecutorService, long)}, telling {@code s3ObjectListener} when an S3 object (configuration, model result
+     * or bloom filter) is skipped as too large, is missing, or cannot be read.
+     */
+    public DefaultBidRequestEvaluatorFactory(
+            String supplierName,
+            AwsCredentialsProvider credentialsProvider,
+            String region,
+            String bucket,
+            ScheduledExecutorService executor,
+            long maxS3ObjectSizeBytes,
+            S3ObjectListener s3ObjectListener
+    ) {
+        this(supplierName, credentialsProvider, region, bucket, executor, false, maxS3ObjectSizeBytes,
+                s3ObjectListener);
     }
 
     private DefaultBidRequestEvaluatorFactory(
@@ -160,7 +181,7 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
             boolean ownsExecutor
     ) {
         this(supplierName, credentialsProvider, region, bucket, executor, ownsExecutor,
-                S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES);
+                S3ObjectDao.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES, S3ObjectListener.NO_OP);
     }
 
     private DefaultBidRequestEvaluatorFactory(
@@ -170,24 +191,32 @@ public class DefaultBidRequestEvaluatorFactory extends BidRequestEvaluatorFactor
             String bucket,
             ScheduledExecutorService executor,
             boolean ownsExecutor,
-            long maxS3ObjectSizeBytes
+            long maxS3ObjectSizeBytes,
+            S3ObjectListener s3ObjectListener
     ) {
         // Before the S3 client: the JVM-wide client is built by the first caller, so an invalid call must not build it.
         S3ObjectDao.checkMaxObjectSizeBytes(maxS3ObjectSizeBytes);
+        Objects.requireNonNull(s3ObjectListener, "s3ObjectListener");
         this.sspIdentifier = supplierName;
         this.defaultTaskInitializerFactory = new DefaultTaskInitializerFactory(
-                supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
+                supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes, s3ObjectListener);
         this.bloomFilterDao = new BloomFilterDao();
         this.bucket = bucket;
         this.executor = executor;
         this.fileDao = new S3ObjectDao(
-                AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region), maxS3ObjectSizeBytes);
+                AWSServiceClientFactory.getInstance().getS3Client(credentialsProvider, region), maxS3ObjectSizeBytes,
+                s3ObjectListener);
         this.ownsExecutor = ownsExecutor;
     }
 
     /** The largest S3 object this factory's loads download. */
     long maxS3ObjectSizeBytes() {
         return fileDao.getMaxObjectSizeBytes();
+    }
+
+    /** The listener this factory's bloom filter loads report skipped or failed S3 objects to. */
+    S3ObjectListener s3ObjectListener() {
+        return fileDao.getListener();
     }
 
     @Override

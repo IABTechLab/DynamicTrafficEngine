@@ -8,6 +8,7 @@ import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.Response;
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.Slot;
 import com.amazon.demanddriventrafficevaluator.factory.DefaultLocalCacheRegistryFactory;
 import com.amazon.demanddriventrafficevaluator.repository.dao.LocalCacheDao;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -29,6 +30,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -261,6 +263,30 @@ class VertxDteTest {
         // Assert: the first model load finishes without loading it, so the LowValue model forwards
         waitUntil(dte::isReady, WAIT_MS, "readiness after the skipped model load");
         assertEquals(NOT_LOADED_RESPONSE, evaluate(dte));
+        await(dte.close());
+    }
+
+    @Test
+    void theS3ObjectListenerIsToldAboutAModelResultOverTheCap() throws Exception {
+        // Arrange: a model result just over the default cap, and a listener that records what it is told
+        s3.reportModelResultSize(VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES + 1);
+        List<String> tooLarge = new CopyOnWriteArrayList<>();
+        S3ObjectListener listener = new S3ObjectListener() {
+            @Override
+            public void onObjectTooLarge(String bucketName, String key, long sizeBytes, long maxSizeBytes) {
+                tooLarge.add(key + " " + sizeBytes + " > " + maxSizeBytes);
+            }
+        };
+
+        // Act
+        VertxDte dte = await(VertxDte.create(timers.vertx(), options().setS3ObjectListener(listener)));
+
+        // Assert
+        // Each load attempt reports it, and the test refreshes every second, so wait for the first report.
+        waitUntil(() -> !tooLarge.isEmpty(), WAIT_MS, "the listener is told about the oversized model result");
+        assertTrue(tooLarge.get(0).endsWith("/" + RULE_BASED_MODEL_IDENTIFIER + ".csv "
+                + (VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES + 1) + " > "
+                + VertxDteOptions.DEFAULT_MAX_S3_OBJECT_SIZE_BYTES), tooLarge.get(0));
         await(dte.close());
     }
 

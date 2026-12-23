@@ -4,6 +4,7 @@
 package com.amazon.demanddriventrafficevaluator.factory;
 
 import com.amazon.demanddriventrafficevaluator.evaluation.evaluator.BidRequestEvaluator;
+import com.amazon.demanddriventrafficevaluator.repository.dao.S3ObjectListener;
 import com.amazon.demanddriventrafficevaluator.task.TaskInitializer;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 
@@ -45,6 +46,14 @@ public abstract class BidRequestEvaluatorFactory implements AutoCloseable {
      */
     public static BidRequestEvaluatorFactory create(String supplierName, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes) {
         return new DefaultBidRequestEvaluatorFactory(supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes);
+    }
+
+    /**
+     * Same as {@link #create(String, AwsCredentialsProvider, String, String, ScheduledExecutorService, long)}, telling
+     * {@code s3ObjectListener} when an S3 object is skipped as too large, is missing, or cannot be read.
+     */
+    public static BidRequestEvaluatorFactory create(String supplierName, AwsCredentialsProvider credentialsProvider, String region, String bucket, ScheduledExecutorService executor, long maxS3ObjectSizeBytes, S3ObjectListener s3ObjectListener) {
+        return new DefaultBidRequestEvaluatorFactory(supplierName, credentialsProvider, region, bucket, executor, maxS3ObjectSizeBytes, s3ObjectListener);
     }
 
     public abstract TaskInitializer getTaskInitializer();
